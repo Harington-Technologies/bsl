@@ -1,0 +1,6 @@
+# Jamais de données de salariés dans ce dépôt public
+*.xlsx
+*.xls
+*.csv
+Sauvegarde*.json
+node_modules/
