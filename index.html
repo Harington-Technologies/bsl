@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<!-- connect-src 'none' : le navigateur interdit à la page d'envoyer quoi que ce soit -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<!-- La page ne peut échanger qu'avec la base du projet -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src https://krcsbskmttgmzzqjfudo.supabase.co; base-uri 'none'; form-action 'none'">
 <title>Contrôle des frais BSL Portage</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="app.css">
@@ -14,10 +14,12 @@
 <header class="haut">
   <div class="cadre haut__in">
     <h1>Contrôle des frais <span>BSL Portage</span></h1>
-    <nav aria-label="Rubriques">
+    <nav aria-label="Rubriques" hidden>
       <button type="button" data-onglet="controle">Contrôle</button>
       <button type="button" data-onglet="regles">Règles</button>
       <button type="button" data-onglet="donnees">Fichiers</button>
+      <button type="button" data-onglet="acces" hidden>Accès</button>
+      <button type="button" data-a="sortir">Se déconnecter</button>
     </nav>
   </div>
 </header>
@@ -25,6 +27,8 @@
 <main class="cadre" id="page" tabindex="-1"><p>Chargement…</p></main>
 <input type="file" id="fichier" accept=".xlsx,.xls,.xlsm,.ods,.csv" hidden>
 <input type="file" id="sauvegarde" accept=".json" hidden>
+<script src="vendor/supabase.js"></script>
+<script src="js/session.js"></script>
 <script src="vendor/xlsx.full.min.js"></script>
 <script src="js/moteur.js"></script>
 <script src="js/import.js"></script>

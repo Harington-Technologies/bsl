@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src https://krcsbskmttgmzzqjfudo.supabase.co; base-uri 'none'; form-action 'none'">
+<title>Connexion · Contrôle des frais BSL Portage</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="app.css">
+</head>
+<body class="porte">
+<main class="carte">
+  <p class="marque">Contrôle des frais <span>BSL Portage</span></p>
+  <form id="f-connexion" novalidate hidden>
+    <h1>Connexion</h1>
+    <label class="champ">E-mail<input name="email" type="email" autocomplete="username" required></label>
+    <label class="champ">Mot de passe<input name="password" type="password" autocomplete="current-password" required></label>
+    <div id="robot"></div>
+    <button class="btn">Se connecter</button>
+    <button class="lien" type="button" data-vue="lien">Première connexion ou mot de passe oublié</button>
+    <p class="etat" role="status"></p>
+  </form>
+  <form id="f-lien" novalidate hidden>
+    <h1>Recevoir mon lien</h1>
+    <p class="note">Indiquez votre adresse professionnelle. Si elle est autorisée, vous recevrez un lien pour choisir votre mot de passe.</p>
+    <label class="champ">E-mail<input name="email" type="email" autocomplete="username" required></label>
+    <button class="btn">Envoyer le lien</button>
+    <button class="lien" type="button" data-vue="connexion">Retour à la connexion</button>
+    <p class="etat" role="status"></p>
+  </form>
+  <form id="f-ouvrir" novalidate hidden>
+    <h1>Votre lien est prêt</h1>
+    <p class="note">Continuez pour choisir votre mot de passe.</p>
+    <button class="btn">Continuer</button>
+    <button class="lien" type="button" data-vue="lien">Demander un autre lien</button>
+    <p class="etat" role="status"></p>
+  </form>
+  <form id="f-nouveau" novalidate hidden>
+    <h1>Choisir mon mot de passe</h1>
+    <label class="champ">Mot de passe (10 caractères minimum)<input name="password" type="password" autocomplete="new-password" minlength="10" required></label>
+    <label class="champ" id="nouveau-code" hidden>Code à 6 chiffres de votre application d'authentification<input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7"></label>
+    <button class="btn">Enregistrer</button>
+    <p class="etat" role="status"></p>
+  </form>
+  <form id="f-code" novalidate hidden>
+    <h1>Code de sécurité</h1>
+    <p class="note">Ouvrez votre application d'authentification et saisissez le code à 6 chiffres. Si vous utilisez déjà cette adresse pour le pilotage Mecalux, c'est le même code.</p>
+    <label class="champ">Code à 6 chiffres<input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>
+    <button class="btn">Valider</button>
+    <button class="lien" type="button" data-sortir>Se déconnecter</button>
+    <p class="note">Téléphone perdu ou changé ? Demandez à l'administrateur de réinitialiser votre code.</p>
+    <p class="etat" role="status"></p>
+  </form>
+  <form id="f-activer" novalidate hidden>
+    <h1>Activer la double authentification</h1>
+    <p class="note">Installez Google Authenticator ou Microsoft Authenticator sur votre téléphone, puis scannez ce QR code.</p>
+    <img id="qr" alt="QR code à scanner avec l'application d'authentification" width="190" height="190">
+    <p class="note">Impossible de scanner ? Saisissez cette clé dans l'application : <code id="cle"></code></p>
+    <label class="champ">Code affiché par l'application<input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>
+    <button class="btn">Activer et continuer</button>
+    <button class="lien" type="button" data-sortir>Se déconnecter</button>
+    <p class="etat" role="status"></p>
+  </form>
+</main>
+<script src="vendor/supabase.js"></script>
+<script src="js/session.js"></script>
+<script src="js/connexion.js"></script>
+</body>
+</html>

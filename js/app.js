@@ -1,4 +1,4 @@
-// BSL Portage — écran de contrôle des frais. Les données restent dans ce navigateur (IndexedDB).
+// BSL Portage — écran de contrôle des frais. Les données sont dans la base, lisibles par les seules personnes autorisées.
 (function () {
   'use strict';
   var M = MOTEUR, I = IMPORT, $ = function (s) { return document.querySelector(s); }, page = $('#page');
@@ -14,38 +14,60 @@
   var V = { onglet: 'controle', annee: '', mois: '', qui: '', seulement: true, max: 100, texte: '', lues: null, edite: null, imp: null, confirme: '', valider: '' };
 
   // ---------- Enregistrement ----------
-  var base = null, panne = '';
-  function ouvrirBase() {
-    return new Promise(function (ok, ko) { var q = indexedDB.open('bsl-frais', 1); q.onupgradeneeded = function () { q.result.createObjectStore('etat'); }; q.onsuccess = function () { ok(q.result); }; q.onerror = function () { ko(q.error); }; });
-  }
-  function lireBase() { return new Promise(function (ok, ko) { var q = base.transaction('etat').objectStore('etat').get('etat'); q.onsuccess = function () { ok(q.result); }; q.onerror = function () { ko(q.error); }; }); }
+  var CLES = ['lignes', 'ca', 'regles', 'base', 'valides', 'imports'], versions = {}, sauve = {}, enCours = false, encore = false, panne = '', conflit = false;
+  var moi = { email: '', admin: false }, equipe = [], ancien = null;
   function propre() {
     var c = Object.assign({}, E);
     c.lignes = E.lignes.map(function (f) { return { id: f.id, qui: f.qui, cle: f.cle, mois: f.mois, date: f.date, type: f.type, motif: f.motif, ttc: f.ttc, justificatif: f.justificatif }; });
     return c;
   }
-  function enregistrer() {
-    if (demo) return;
-    if (!base) return;
-    var t = base.transaction('etat', 'readwrite'); t.objectStore('etat').put(propre(), 'etat');
-    t.onerror = t.onabort = function () { panne = 'L\'enregistrement dans ce navigateur a échoué. Téléchargez une sauvegarde avant de fermer la page.'; bandeau(); };
+  async function charger() {
+    var r = await BSL.db.from('bsl_donnees').select('cle, data, version'); if (r.error) throw r.error;
+    E = vide(); r.data.forEach(function (x) { E[x.cle] = x.data; versions[x.cle] = x.version; });
+    var p = propre(); CLES.forEach(function (k) { sauve[k] = JSON.stringify(p[k]); });
+  }
+  // N'envoie que ce qui a changé. La base refuse si quelqu'un d'autre a modifié la même partie entre-temps.
+  async function enregistrer() {
+    if (demo || conflit) return;
+    if (enCours) { encore = true; return; }
+    var p = propre(), txt = {}, l = CLES.filter(function (k) { txt[k] = JSON.stringify(p[k]); return txt[k] !== sauve[k]; });
+    if (!l.length) return;
+    enCours = true;
+    var r; try { r = await BSL.db.rpc('bsl_enregistrer', { p: l.map(function (k) { return { cle: k, data: p[k], version: versions[k] || 0 }; }) }); } catch (e) { r = { error: e }; }
+    enCours = false;
+    if (r.error) {
+      encore = false; conflit = /CONFLIT/.test(r.error.message || '');
+      panne = conflit ? 'Quelqu\'un d\'autre vient de modifier ces données. Votre dernière action n\'est pas enregistrée.' : /ACCES_REFUSE|JWT/.test(r.error.message || '') ? 'Votre accès n\'est plus valable. Votre dernière action n\'est pas enregistrée.' : 'Enregistrement impossible. Vérifiez votre connexion, sans fermer la page.';
+    } else { panne = ''; l.forEach(function (k) { sauve[k] = txt[k]; versions[k] = r.data[k]; }); }
+    bandeau();
+    if (encore) { encore = false; enregistrer(); }
+  }
+  // Première version de l'application : les données étaient dans le navigateur
+  function lireAncien() {
+    return new Promise(function (ok) {
+      try {
+        var q = indexedDB.open('bsl-frais', 1), neuf = false; q.onupgradeneeded = function () { neuf = true; q.result.createObjectStore('etat'); }; q.onerror = function () { ok(null); };
+        q.onsuccess = function () { var d = q.result; if (neuf) { d.close(); indexedDB.deleteDatabase('bsl-frais'); return ok(null); } var g = d.transaction('etat').objectStore('etat').get('etat'); g.onsuccess = function () { d.close(); ok(g.result && (g.result.lignes.length || g.result.regles.length) ? g.result : null); }; g.onerror = function () { d.close(); ok(null); }; };
+      } catch (e) { ok(null); }
+    });
   }
   function recalculer() { R = M.controler(E.lignes, E); }
   function change() { recalculer(); enregistrer(); afficher(); }
   function consultants(l) { var o = {}; (l || E.lignes).forEach(function (f) { o[f.cle] = f.qui; }); return Object.keys(o).map(function (k) { return { cle: k, qui: o[k] }; }).sort(function (a, b) { return a.qui.localeCompare(b.qui, 'fr'); }); }
   function bandeau() {
     var b = $('#bandeau'); b.hidden = !(panne || demo); b.className = 'bandeau' + (panne ? ' bandeau--ko' : '');
-    b.innerHTML = panne ? esc(panne) : 'Exemple avec des données inventées, rien n\'est enregistré. <button class="lien" type="button" data-a="fin-demo">Quitter l\'exemple</button>';
+    b.innerHTML = panne ? esc(panne) + (conflit || /accès n'est plus/.test(panne) ? ' <button class="lien" type="button" data-a="recharger">Recharger la page</button>' : ' <button class="lien" type="button" data-a="reessayer">Réessayer</button>') : 'Exemple avec des données inventées, rien n\'est enregistré. <button class="lien" type="button" data-a="fin-demo">Quitter l\'exemple</button>';
   }
 
   // ---------- Affichage ----------
   function afficher() {
     bandeau();
     document.querySelectorAll('[data-onglet]').forEach(function (b) { if (b.dataset.onglet === V.onglet) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-    page.innerHTML = V.onglet === 'regles' ? vueRegles() : V.onglet === 'donnees' ? vueDonnees() : vueControle();
+    page.innerHTML = V.onglet === 'regles' ? vueRegles() : V.onglet === 'donnees' ? vueDonnees() : V.onglet === 'acces' ? vueAcces() : vueControle();
   }
   function depot() {
-    return '<section class="depot" data-depot><h2>Déposez ici l\'Excel des notes de frais</h2><p class="note">Une ligne par dépense : consultant, date, type, montant TTC, et si possible motif, mois de la note et justificatif.<br>Le fichier est lu dans ce navigateur. Il n\'est envoyé nulle part.</p>' +
+    return '<section class="depot" data-depot><h2>Déposez ici l\'Excel des notes de frais</h2><p class="note">Une ligne par dépense : consultant, date, type, montant TTC, et si possible motif, mois de la note et justificatif.<br>Les frais sont enregistrés dans une base protégée, visible par les seules personnes autorisées.</p>' +
+      (ancien ? '<p class="ano ano--moyenne">Des frais ou des règles saisis avant la mise en place de la connexion sont encore sur cet ordinateur. <button class="lien" type="button" data-a="reprendre-ancien">Les reprendre</button></p>' : '') +
       '<div class="actions"><button class="btn" type="button" data-a="choisir">Choisir un fichier</button>' + (E.lignes.length || demo ? '' : '<button class="btn btn--clair" type="button" data-a="demo">Essayer avec un exemple</button>') + '</div></section>';
   }
   var haute = function (l) { return l.some(function (a) { return a.niveau === 'haute'; }); };
@@ -165,8 +187,8 @@
     var nca = Object.keys(E.ca).length;
     return depot() + (E.imports.length ? '<section class="boite"><h2>Fichiers importés</h2><div class="tab"><table><thead><tr><th>Fichier</th><th>Importé le</th><th>Contenu</th></tr></thead><tbody>' + E.imports.slice().reverse().map(function (i) { return '<tr><td>' + esc(i.nom) + '</td><td class="d">' + esc(M.dateFr(i.le)) + '</td><td>' + esc(i.quoi) + '</td></tr>'; }).join('') + '</tbody></table></div></section>' : '') +
       '<section class="boite"><h2>CA mensuel</h2><p class="note">Il sert au contrôle « part du CA ». Fichier attendu : consultant, mois, CA HT. ' + (nca ? 'CA connu pour ' + pl(nca, 'note') + ' mensuelle' + (nca > 1 ? 's' : '') + '.' : 'Aucun CA importé.') + '</p><button class="btn btn--clair" type="button" data-a="choisir-ca">Importer le CA</button></section>' +
-      '<section class="boite"><h2>Sauvegarde</h2><p class="note">Les frais, les règles et les validations sont gardés dans ce navigateur, sur cet ordinateur. La sauvegarde permet de les retrouver ailleurs. Elle contient des données de salariés : rangez-la en lieu sûr.</p><div class="actions"><button class="btn btn--clair" type="button" data-a="sauver">Télécharger une sauvegarde</button><button class="btn btn--clair" type="button" data-a="restaurer">Reprendre une sauvegarde</button>' +
-      (V.confirme === 'effacer' ? '<span>Effacer les frais, les règles et les validations ?</span><button class="lien" type="button" data-a="effacer">Oui, tout effacer</button><button class="lien" type="button" data-a="confirme" data-id="">Non</button>' : '<button class="lien" type="button" data-a="confirme" data-id="effacer">Tout effacer</button>') + '</div>' + (V.message ? '<p class="ano ano--haute" role="alert">' + esc(V.message) + '</p>' : '') + '</section>';
+      '<section class="boite"><h2>Sauvegarde</h2><p class="note">Tout est déjà enregistré dans la base. La sauvegarde est une copie de secours. Reprendre une sauvegarde remplace les données actuelles pour tout le monde. Elle contient des données de salariés : rangez-la en lieu sûr.</p><div class="actions"><button class="btn btn--clair" type="button" data-a="sauver">Télécharger une sauvegarde</button><button class="btn btn--clair" type="button" data-a="restaurer">Reprendre une sauvegarde</button>' +
+      (V.confirme === 'effacer' ? '<span>Effacer les frais, les règles et les validations, pour tout le monde ?</span><button class="lien" type="button" data-a="effacer">Oui, tout effacer</button><button class="lien" type="button" data-a="confirme" data-id="">Non</button>' : '<button class="lien" type="button" data-a="confirme" data-id="effacer">Tout effacer</button>') + '</div>' + (V.message ? '<p class="ano ano--haute" role="alert">' + esc(V.message) + '</p>' : '') + '</section>';
   }
   function preparer(sorte) {
     var best = null; V.imp.feuilles.forEach(function (f, i) { var a = I.analyser(f, sorte); if (!best || a.n > best.a.n) best = { i: i, a: a }; });
@@ -218,9 +240,29 @@
     telecharger(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }), 'Frais BSL a verifier ' + (V.mois || V.annee) + '.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   }
 
+  // ---------- Accès (administrateur) ----------
+  function vueAcces() {
+    return '<section class="boite"><h2>Donner un accès</h2><p class="note">La personne reçoit un e-mail pour choisir son mot de passe, puis elle active le code de sécurité sur son téléphone. Elle voit toutes les notes de frais.</p><form class="barre" data-form="acces"><label class="champ">Nom<input type="text" id="a-nom" maxlength="100"></label><label class="champ">E-mail<input type="email" id="a-email" required></label><button class="btn">Ajouter et envoyer l\'e-mail</button></form>' +
+      (V.message ? '<p class="ano' + (V.messageKo ? ' ano--haute' : ' ok') + '" role="status">' + esc(V.message) + '</p>' : '') + '</section><section class="boite"><h2>Personnes autorisées (' + equipe.length + ')</h2>' + equipe.map(function (p) {
+        var q = V.confirme.split('|'), c = q[1] === p.email ? q[0] : '';
+        return '<div class="regle"><div><h3>' + esc(p.nom || p.email) + (p.admin ? ' <span class="puce puce--moyenne">administrateur</span>' : '') + '</h3><p class="note">' + esc(p.email) + '</p>' + (p.email === moi.email ? '' : '<div class="actions">' +
+          (c ? '<span>' + (c === 'retirer' ? 'Retirer cet accès ?' : 'Effacer son code ? Il devra en activer un nouveau.') + '</span><button class="lien" type="button" data-a="acces-' + c + '" data-id="' + esc(p.email) + '">Oui</button><button class="lien" type="button" data-a="confirme" data-id="">Non</button>' :
+            '<button class="lien" type="button" data-a="confirme" data-id="reinit|' + esc(p.email) + '">Téléphone perdu : réinitialiser le code</button><button class="lien" type="button" data-a="confirme" data-id="retirer|' + esc(p.email) + '">Retirer l\'accès</button>') + '</div>') + '</div></div>';
+      }).join('') + '</section>';
+  }
+  async function lireEquipe() { var r = await BSL.db.from('bsl_equipe').select('email, nom, admin').order('nom'); if (r.error) throw r.error; equipe = r.data; }
+  async function agirAcces(corps, ok) {
+    V.message = 'En cours…'; V.messageKo = false; V.confirme = ''; afficher();
+    try { var d = await BSL.fonction(corps); await lireEquipe(); V.message = d.envoye === false ? 'Accès ouvert, mais l\'e-mail n\'est pas parti. La personne peut demander son lien sur la page de connexion.' : ok; V.messageKo = d.envoye === false; } catch (e) { V.message = e.message; V.messageKo = true; }
+    afficher();
+  }
+
   // ---------- Actions ----------
   var sorteChoisie = 'frais';
   var A = {
+    sortir: function () { if (enCours) return; BSL.sortir(); }, recharger: function () { location.reload(); }, reessayer: function () { enregistrer(); },
+    'acces-retirer': function (e) { agirAcces({ action: 'retirer', email: e }, 'Accès retiré.'); }, 'acces-reinit': function (e) { agirAcces({ action: 'reinit_mfa', email: e }, 'Code effacé. Un nouveau sera demandé à la prochaine connexion.'); },
+    'reprendre-ancien': async function () { if (demo) finDemo(); E = Object.assign(vide(), ancien); change(); await enregistrer(); if (!panne) { ancien = null; indexedDB.deleteDatabase('bsl-frais'); } afficher(); },
     choisir: function () { sorteChoisie = 'frais'; $('#fichier').click(); }, 'choisir-ca': function () { sorteChoisie = 'ca'; $('#fichier').click(); },
     demo: function () { reel = E; demo = true; E = Object.assign(vide(), { lignes: EXEMPLE.lignes.map(function (f) { return Object.assign({}, f); }), ca: EXEMPLE.ca, regles: reel.regles.slice(), base: JSON.parse(JSON.stringify(reel.base)) }); V.onglet = 'controle'; recalculer(); afficher(); },
     'fin-demo': function () { finDemo(); V.onglet = 'controle'; V.qui = V.mois = ''; afficher(); },
@@ -258,6 +300,7 @@
   document.addEventListener('submit', function (e) {
     e.preventDefault(); var f = e.target.dataset.form;
     if (f === 'valider') { E.valides[V.valider] = { le: auj(), note: $('#note').value.trim() }; V.valider = ''; change(); }
+    if (f === 'acces') { var ma = $('#a-email').value.trim(); if (!$('#a-email').checkValidity()) { V.message = 'Indiquez une adresse e-mail valide.'; V.messageKo = true; afficher(); return; } agirAcces({ action: 'ajouter', email: ma, nom: $('#a-nom').value.trim() }, 'Accès ouvert. Un e-mail vient d\'être envoyé à ' + ma + '.'); }
     if (f === 'lire') { V.texte = $('#texte').value; V.lues = M.lireRegles(V.texte, consultants()); V.lues.forEach(function (r) { r.id = (self.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)); }); if (V.edite && V.lues.length === 1) V.lues[0].id = V.edite; if (!V.lues.length) V.lues = null; afficher(); }
   });
   document.addEventListener('input', function (e) { if (e.target.id === 'texte') V.texte = e.target.value; });
@@ -287,8 +330,22 @@
   });
 
   (async function () {
-    try { base = await ouvrirBase(); var s = await lireBase(); if (s) E = Object.assign(vide(), s); }
-    catch (e) { panne = 'Ce navigateur ne garde pas les données. Téléchargez une sauvegarde avant de fermer la page.'; }
+    try {
+      if (BSL.perime()) return BSL.sortir('expire');
+      if (await BSL.niveau() !== 'aal2') return location.replace('connexion.html');
+      var m = await BSL.db.rpc('bsl_est_membre'); if (m.error) throw m.error;
+      moi.email = (await BSL.db.auth.getSession()).data.session.user.email.toLowerCase();
+      if (m.data !== true) { page.innerHTML = '<section class="boite"><h2>Accès non autorisé</h2><p>L\'adresse ' + esc(moi.email) + ' n\'a pas accès à cette application. Demandez-le à l\'administrateur.</p><button class="btn" type="button" data-a="sortir">Se déconnecter</button></section>'; return; }
+      await Promise.all([charger(), lireEquipe()]);
+    } catch (e) {
+      // Ne jamais afficher une application vide quand la lecture a échoué
+      page.innerHTML = '<section class="boite"><h2>Chargement impossible</h2><p>La base n\'a pas répondu. Vérifiez votre connexion.</p><div class="actions"><button class="btn" type="button" data-a="recharger">Réessayer</button><button class="lien" type="button" data-a="sortir">Se déconnecter</button></div></section>'; return;
+    }
+    moi.admin = equipe.some(function (p) { return p.email === moi.email && p.admin; });
+    if (!E.lignes.length && !E.regles.length) ancien = await lireAncien();
+    $('nav').hidden = false; $('[data-onglet=acces]').hidden = !moi.admin;
+    BSL.surveiller(function () { return !enCours && !panne; });
+    addEventListener('beforeunload', function (e) { if (enCours || panne) e.preventDefault(); });
     recalculer(); afficher();
   })();
 })();
