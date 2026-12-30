@@ -1,5 +1,10 @@
 // Session et base de données. La clé ci-dessous est publique par conception : la protection vient des règles de la base
 // (adresse autorisée + double authentification), voir supabase/bsl.sql.
+// Jamais de mot de passe sur une adresse non sécurisée : on repasse en https, et rien d'autre ne s'exécute.
+if (location.protocol === 'http:' && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+  location.replace('https:' + location.href.slice(5));
+  throw new Error('Passage en https');
+}
 window.BSL = (function () {
   'use strict';
   var URL_BASE = 'https://krcsbskmttgmzzqjfudo.supabase.co', CLE = 'sb_publishable_eOLYfFeFNzf-xzwGtcEP_g_SKCIRkqm', NOM = 'bsl-frais-session', INACTIF = 30 * 60000;
