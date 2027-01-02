@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src https://krcsbskmttgmzzqjfudo.supabase.co; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src https://krcsbskmttgmzzqjfudo.supabase.co; base-uri 'none'; form-action 'none'">
 <title>Connexion · Contrôle des frais BSL Portage</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="app.css?v=3">
 </head>
 <body class="porte">
 <main class="carte">
@@ -19,7 +19,17 @@
     <label class="champ">Mot de passe<input name="password" type="password" autocomplete="current-password" required></label>
     <div id="robot"></div>
     <button class="btn">Se connecter</button>
-    <button class="lien" type="button" data-vue="lien">Première connexion ou mot de passe oublié</button>
+    <button class="lien" type="button" data-vue="lien">Mot de passe oublié ou pas encore choisi</button>
+    <button class="btn btn--clair" type="button" data-vue="inscription">Créer mon accès</button>
+    <p class="etat" role="status"></p>
+  </form>
+  <form id="f-inscription" novalidate hidden>
+    <h1>Créer mon accès</h1>
+    <p class="note">Votre demande est envoyée à l'administrateur. Dès qu'il l'accepte, vous recevez un e-mail pour choisir votre mot de passe.</p>
+    <label class="champ">Prénom et nom<input name="nom" type="text" autocomplete="name" maxlength="100" required></label>
+    <label class="champ">E-mail professionnel<input name="email" type="email" autocomplete="email" required></label>
+    <button class="btn">Envoyer ma demande</button>
+    <button class="lien" type="button" data-vue="connexion">Retour à la connexion</button>
     <p class="etat" role="status"></p>
   </form>
   <form id="f-lien" novalidate hidden>
@@ -56,8 +66,10 @@
   <form id="f-activer" novalidate hidden>
     <h1>Activer la double authentification</h1>
     <p class="note">Installez Google Authenticator ou Microsoft Authenticator sur votre téléphone, puis scannez ce QR code.</p>
+    <a class="btn btn--clair" id="ouvrir-app">Je suis sur mon téléphone : ouvrir l'application</a>
     <img id="qr" alt="QR code à scanner avec l'application d'authentification" width="190" height="190">
-    <p class="note">Impossible de scanner ? Saisissez cette clé dans l'application : <code id="cle"></code></p>
+    <p class="note">Impossible de scanner ? Saisissez cette clé dans l'application : <code id="cle"></code> <button class="lien" type="button" id="copier">Copier</button></p>
+    <p class="note">Prenez le code de la ligne <strong id="ligne"></strong>. Si vous voyez d'autres lignes « Frais BSL », supprimez-les : elles ne sont plus valables.</p>
     <label class="champ">Code affiché par l'application<input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>
     <button class="btn">Activer et continuer</button>
     <button class="lien" type="button" data-sortir>Se déconnecter</button>
@@ -65,7 +77,7 @@
   </form>
 </main>
 <script src="vendor/supabase.js"></script>
-<script src="js/session.js"></script>
-<script src="js/connexion.js"></script>
+<script src="js/session.js?v=3"></script>
+<script src="js/connexion.js?v=3"></script>
 </body>
 </html>

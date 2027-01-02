@@ -9,7 +9,7 @@ Page web qui vérifie les notes de frais des portés à partir d'un fichier Exce
 ## Accès et données
 
 Ce dépôt est **public** : n'y déposer aucun fichier de frais.
-Connexion par e-mail et mot de passe, puis code à usage unique (obligatoire). Seules les adresses de la table `bsl_equipe` entrent ; l'administrateur les gère dans l'onglet « Accès ».
+Connexion par e-mail et mot de passe, puis code à usage unique (obligatoire). Chacun peut demander un accès ; seules les adresses acceptées (table `bsl_equipe`) entrent. L'administrateur décide dans l'onglet « Accès ».
 Les données sont dans le projet Supabase `ht-portage` (tables `bsl_*`), protégées par les règles de `supabase/bsl.sql`. Les comptes sont communs avec le pilotage Mecalux.
 L'adresse du site doit être autorisée dans le widget Cloudflare Turnstile.
 

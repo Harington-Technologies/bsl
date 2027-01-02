@@ -1,5 +1,7 @@
 // BSL Portage, contrôle des frais — comptes et accès. « Verify JWT » désactivé : les actions protégées vérifient la session.
 //   { action: "lien", email }             première connexion ou mot de passe oublié : envoie un lien si l'adresse est autorisée
+//   { action: "demander", email, nom }    demande d'accès, ouverte à tous : prévient les administrateurs, n'ouvre rien
+//   { action: "accepter" | "refuser", email }                                          (administrateur, aal2)
 //   { action: "ajouter", email, nom }     autorise une personne et lui envoie son lien      (administrateur, aal2)
 //   { action: "retirer", email }          retire l'accès                                     (administrateur, aal2)
 //   { action: "reinit_mfa", email }       téléphone perdu : efface la double authentification (administrateur, aal2)
@@ -54,6 +56,16 @@ async function administrateur(req: Request): Promise<string> {
   return aal === "aal2" && (await membre(email))?.admin ? email : "";
 }
 
+async function envoyer(a: string[], sujet: string, paragraphes: string[], bouton: string, url: string, note: string) {
+  const html = `<!doctype html><html lang="fr"><body style="margin:0;background:#f4f5f8;padding:32px 12px;font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#21324e"><div style="max-width:560px;margin:auto;background:#fff;border-radius:12px;overflow:hidden"><div style="background:#21324e;color:#fff;padding:20px 30px;font-size:17px;font-weight:bold">Contrôle des frais BSL Portage</div><div style="padding:30px"><h1 style="font-size:20px;margin:0 0 16px">${esc(sujet)}</h1>${paragraphes.map((t) => `<p style="margin:0 0 14px">${esc(t)}</p>`).join("")}<p style="margin:24px 0"><a href="${esc(url)}" style="background:#21324e;color:#fff;text-decoration:none;font-weight:bold;padding:12px 24px;border-radius:8px;display:inline-block">${esc(bouton)}</a></p><p style="margin:0;color:#5a6579;font-size:13px">${esc(note)}</p></div></div></body></html>`;
+  const de = (FROM.match(/<([^>]+)>/)?.[1] ?? FROM).trim();
+  const r = await fetch("https://api.resend.com/emails", {
+    method: "POST", headers: { Authorization: `Bearer ${RESEND}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ from: `Frais BSL Portage <${de}>`, to: a, subject: sujet, html, text: [sujet, ...paragraphes, url, note].join("\n\n") }),
+  });
+  if (!r.ok) throw new Error(`Resend ${r.status} ${(await r.text()).slice(0, 200)}`);
+}
+
 async function envoyerLien(email: string, nom: string | null, invitation: boolean) {
   if (!(await idCompte(email))) {
     // Compte sans mot de passe : la personne le choisit elle-même après avoir ouvert le lien reçu
@@ -64,16 +76,10 @@ async function envoyerLien(email: string, nom: string | null, invitation: boolea
   if (error || !data?.properties?.hashed_token) throw error ?? new Error("lien absent");
   // Le jeton est après « # » : il n'est jamais transmis au serveur qui héberge la page
   const url = `${SITE}connexion.html#jeton=${encodeURIComponent(data.properties.hashed_token)}`;
-  const p = (t: string) => `<p style="margin:0 0 14px">${t}</p>`;
   const titre = invitation ? "Votre accès au contrôle des frais BSL" : "Choisissez votre mot de passe";
   const intro = invitation ? "Un accès au contrôle des frais BSL Portage vous est ouvert." : "Voici votre lien pour accéder au contrôle des frais BSL Portage.";
-  const html = `<!doctype html><html lang="fr"><body style="margin:0;background:#f4f5f8;padding:32px 12px;font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#21324e"><div style="max-width:560px;margin:auto;background:#fff;border-radius:12px;overflow:hidden"><div style="background:#21324e;color:#fff;padding:20px 30px;font-size:17px;font-weight:bold">Contrôle des frais BSL Portage</div><div style="padding:30px"><h1 style="font-size:20px;margin:0 0 16px">${titre}</h1>${p(`Bonjour${nom ? " " + esc(nom) : ""},`)}${p(intro + " Choisissez votre mot de passe, puis activez le code de sécurité sur votre téléphone.")}<p style="margin:24px 0"><a href="${esc(url)}" style="background:#21324e;color:#fff;text-decoration:none;font-weight:bold;padding:12px 24px;border-radius:8px;display:inline-block">Continuer</a></p>${p('<span style="color:#5a6579;font-size:13px">Ce lien ne sert qu\'une fois et expire rapidement. S\'il ne marche plus, demandez-en un autre sur la page de connexion. Si vous n\'attendiez pas cet e-mail, ignorez-le.</span>')}</div></div></body></html>`;
-  const de = (FROM.match(/<([^>]+)>/)?.[1] ?? FROM).trim();
-  const r = await fetch("https://api.resend.com/emails", {
-    method: "POST", headers: { Authorization: `Bearer ${RESEND}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from: `Frais BSL Portage <${de}>`, to: [email], subject: titre, html, text: `${titre}\n\n${intro}\n\n${url}\n\nCe lien ne sert qu'une fois et expire rapidement.` }),
-  });
-  if (!r.ok) throw new Error(`Resend ${r.status} ${(await r.text()).slice(0, 200)}`);
+  await envoyer([email], titre, [`Bonjour${nom ? " " + nom : ""},`, intro + " Choisissez votre mot de passe, puis activez le code de sécurité sur votre téléphone."], "Continuer", url,
+    "Ce lien ne sert qu'une fois et expire rapidement. S'il ne marche plus, demandez-en un autre sur la page de connexion. Si vous n'attendiez pas cet e-mail, ignorez-le.");
 }
 
 // Compte créé pour BSL et utilisé nulle part ailleurs : le seul que BSL peut effacer ou réinitialiser
@@ -105,8 +111,38 @@ Deno.serve(async (req) => {
       if (m) await envoyerLien(email, m.nom, false).catch((e) => console.error("lien", e));
       return json({ ok: true });
     }
+    if (b.action === "demander") {
+      const nom = String(b.nom ?? "").replace(/\s+/g, " ").trim().slice(0, 100);
+      if (!nom) return json({ erreur: "Indiquez votre prénom et votre nom." }, 400);
+      const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim();
+      if (!(await autorise("bsl-dem-ip:" + ip, 5, 3600)) || !(await autorise("bsl-dem:" + email, 3, 86400)) || !(await autorise("bsl-dem-tous", 50, 86400))) return json({ erreur: "Trop de demandes. Réessayez plus tard." }, 429);
+      const m = await membre(email);
+      // Déjà autorisé : on renvoie son lien, sans le dire à l'écran
+      if (m) { await envoyerLien(email, m.nom, false).catch((e) => console.error("lien", e)); return json({ ok: true }); }
+      const { data: neuf, error } = await db.from("bsl_demandes").upsert({ email, nom }, { onConflict: "email", ignoreDuplicates: true }).select("email");
+      if (error) throw error;
+      if (neuf?.length) {
+        const { data: ad } = await db.from("bsl_equipe").select("email").eq("admin", true);
+        if (ad?.length) await envoyer(ad.map((x) => x.email), "Demande d'accès au contrôle des frais BSL", [`${nom} (${email}) demande un accès.`, "Une personne acceptée voit toutes les notes de frais."], "Accepter ou refuser", SITE + "#acces", "La décision se prend dans l'onglet « Accès », après connexion.").catch((e) => console.error("demande", e));
+      }
+      return json({ ok: true });
+    }
     const par = await administrateur(req);
     if (!par) return json({ erreur: "Réservé à l'administrateur, connecté avec son code de sécurité." }, 403);
+    if (b.action === "accepter" || b.action === "refuser") {
+      const { data: d, error } = await db.from("bsl_demandes").select("nom").eq("email", email).maybeSingle();
+      if (error) throw error;
+      if (!d) return json({ erreur: "Cette demande a déjà été traitée." }, 404);
+      let envoye = true;
+      if (b.action === "accepter") {
+        const { error: e1 } = await db.from("bsl_equipe").upsert({ email, nom: d.nom }, { onConflict: "email", ignoreDuplicates: true });
+        if (e1) throw e1;
+        envoye = await envoyerLien(email, d.nom, true).then(() => true, (e) => { console.error("invitation", e); return false; });
+      }
+      const { error: e2 } = await db.from("bsl_demandes").delete().eq("email", email);
+      if (e2) throw e2;
+      return json({ ok: true, envoye });
+    }
     if (b.action === "ajouter") {
       const nom = String(b.nom ?? "").trim().slice(0, 100) || null;
       if (await membre(email)) return json({ erreur: "Cette personne a déjà un accès." }, 409);

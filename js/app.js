@@ -15,7 +15,7 @@
 
   // ---------- Enregistrement ----------
   var CLES = ['lignes', 'ca', 'regles', 'base', 'valides', 'imports'], versions = {}, sauve = {}, enCours = false, encore = false, panne = '', conflit = false;
-  var moi = { email: '', admin: false }, equipe = [], ancien = null;
+  var moi = { email: '', admin: false }, equipe = [], demandes = [], ancien = null;
   function propre() {
     var c = Object.assign({}, E);
     c.lignes = E.lignes.map(function (f) { return { id: f.id, qui: f.qui, cle: f.cle, mois: f.mois, date: f.date, type: f.type, motif: f.motif, ttc: f.ttc, justificatif: f.justificatif }; });
@@ -61,7 +61,7 @@
 
   // ---------- Affichage ----------
   function afficher() {
-    bandeau();
+    bandeau(); $('[data-onglet=acces]').textContent = 'Accès' + (demandes.length ? ' (' + demandes.length + ')' : '');
     document.querySelectorAll('[data-onglet]').forEach(function (b) { if (b.dataset.onglet === V.onglet) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     page.innerHTML = V.onglet === 'regles' ? vueRegles() : V.onglet === 'donnees' ? vueDonnees() : V.onglet === 'acces' ? vueAcces() : vueControle();
   }
@@ -242,7 +242,9 @@
 
   // ---------- Accès (administrateur) ----------
   function vueAcces() {
-    return '<section class="boite"><h2>Donner un accès</h2><p class="note">La personne reçoit un e-mail pour choisir son mot de passe, puis elle active le code de sécurité sur son téléphone. Elle voit toutes les notes de frais.</p><form class="barre" data-form="acces"><label class="champ">Nom<input type="text" id="a-nom" maxlength="100"></label><label class="champ">E-mail<input type="email" id="a-email" required></label><button class="btn">Ajouter et envoyer l\'e-mail</button></form>' +
+    return (demandes.length ? '<section class="boite"><h2>Demandes à valider (' + demandes.length + ')</h2><p class="note">Une personne acceptée voit toutes les notes de frais.</p>' + demandes.map(function (d) {
+      return '<div class="regle"><div><h3>' + esc(d.nom) + '</h3><p class="note">' + esc(d.email) + ', demande du ' + esc(M.dateFr(d.cree_le.slice(0, 10))) + '</p><div class="actions"><button class="btn btn--mini" type="button" data-a="acces-accepter" data-id="' + esc(d.email) + '">Accepter</button><button class="btn btn--clair btn--mini" type="button" data-a="acces-refuser" data-id="' + esc(d.email) + '">Refuser</button></div></div></div>'; }).join('') + '</section>' : '') +
+      '<section class="boite"><h2>Donner un accès</h2><p class="note">La personne reçoit un e-mail pour choisir son mot de passe, puis elle active le code de sécurité sur son téléphone. Elle voit toutes les notes de frais.</p><form class="barre" data-form="acces"><label class="champ">Nom<input type="text" id="a-nom" maxlength="100"></label><label class="champ">E-mail<input type="email" id="a-email" required></label><button class="btn">Ajouter et envoyer l\'e-mail</button></form>' +
       (V.message ? '<p class="ano' + (V.messageKo ? ' ano--haute' : ' ok') + '" role="status">' + esc(V.message) + '</p>' : '') + '</section><section class="boite"><h2>Personnes autorisées (' + equipe.length + ')</h2>' + equipe.map(function (p) {
         var q = V.confirme.split('|'), c = q[1] === p.email ? q[0] : '';
         return '<div class="regle"><div><h3>' + esc(p.nom || p.email) + (p.admin ? ' <span class="puce puce--moyenne">administrateur</span>' : '') + '</h3><p class="note">' + esc(p.email) + '</p>' + (p.email === moi.email ? '' : '<div class="actions">' +
@@ -250,7 +252,7 @@
             '<button class="lien" type="button" data-a="confirme" data-id="reinit|' + esc(p.email) + '">Téléphone perdu : réinitialiser le code</button><button class="lien" type="button" data-a="confirme" data-id="retirer|' + esc(p.email) + '">Retirer l\'accès</button>') + '</div>') + '</div></div>';
       }).join('') + '</section>';
   }
-  async function lireEquipe() { var r = await BSL.db.from('bsl_equipe').select('email, nom, admin').order('nom'); if (r.error) throw r.error; equipe = r.data; }
+  async function lireEquipe() { var r = await BSL.db.from('bsl_equipe').select('email, nom, admin').order('nom'); if (r.error) throw r.error; equipe = r.data; var q = await BSL.db.from('bsl_demandes').select('email, nom, cree_le').order('cree_le'); demandes = q.data || []; }
   async function agirAcces(corps, ok) {
     V.message = 'En cours…'; V.messageKo = false; V.confirme = ''; afficher();
     try { var d = await BSL.fonction(corps); await lireEquipe(); V.message = d.envoye === false ? 'Accès ouvert, mais l\'e-mail n\'est pas parti. La personne peut demander son lien sur la page de connexion.' : ok; V.messageKo = d.envoye === false; } catch (e) { V.message = e.message; V.messageKo = true; }
@@ -261,6 +263,7 @@
   var sorteChoisie = 'frais';
   var A = {
     sortir: function () { if (enCours) return; BSL.sortir(); }, recharger: function () { location.reload(); }, reessayer: function () { enregistrer(); },
+    'acces-accepter': function (e) { agirAcces({ action: 'accepter', email: e }, 'Accès ouvert. Un e-mail vient d\'être envoyé à ' + e + '.'); }, 'acces-refuser': function (e) { agirAcces({ action: 'refuser', email: e }, 'Demande refusée.'); },
     'acces-retirer': function (e) { agirAcces({ action: 'retirer', email: e }, 'Accès retiré.'); }, 'acces-reinit': function (e) { agirAcces({ action: 'reinit_mfa', email: e }, 'Code effacé. Un nouveau sera demandé à la prochaine connexion.'); },
     'reprendre-ancien': async function () { if (demo) finDemo(); E = Object.assign(vide(), ancien); change(); await enregistrer(); if (!panne) { ancien = null; indexedDB.deleteDatabase('bsl-frais'); } afficher(); },
     choisir: function () { sorteChoisie = 'frais'; $('#fichier').click(); }, 'choisir-ca': function () { sorteChoisie = 'ca'; $('#fichier').click(); },
@@ -294,7 +297,7 @@
   };
   document.addEventListener('click', function (e) {
     var o = e.target.closest('[data-onglet]'), b = e.target.closest('[data-a]');
-    if (o) { V.onglet = o.dataset.onglet; V.imp = null; V.confirme = V.message = ''; afficher(); scrollTo(0, 0); }
+    if (o) { V.onglet = o.dataset.onglet; if (V.onglet === 'acces') lireEquipe().then(afficher, function () { /* la liste déjà chargée reste affichée */ }); V.imp = null; V.confirme = V.message = ''; afficher(); scrollTo(0, 0); }
     else if (b) A[b.dataset.a](b.dataset.id || '', b);
   });
   document.addEventListener('submit', function (e) {
@@ -344,6 +347,7 @@
     moi.admin = equipe.some(function (p) { return p.email === moi.email && p.admin; });
     if (!E.lignes.length && !E.regles.length) ancien = await lireAncien();
     $('nav').hidden = false; $('[data-onglet=acces]').hidden = !moi.admin;
+    if (moi.admin && location.hash === '#acces') V.onglet = 'acces';
     BSL.surveiller(function () { return !enCours && !panne; });
     addEventListener('beforeunload', function (e) { if (enCours || panne) e.preventDefault(); });
     recalculer(); afficher();

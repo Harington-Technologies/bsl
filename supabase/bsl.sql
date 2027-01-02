@@ -74,3 +74,16 @@ begin
   return new;
 end;
 $function$;
+
+-- Demandes d'accès : créées par la fonction bsl-acces, lues par les administrateurs
+create table if not exists public.bsl_demandes (
+  email text primary key check (email = lower(email)),
+  nom text not null,
+  cree_le timestamptz not null default now()
+);
+alter table public.bsl_demandes enable row level security;
+revoke all on public.bsl_demandes from anon, authenticated;
+grant select on public.bsl_demandes to authenticated;
+drop policy if exists bsl_demandes_lecture on public.bsl_demandes;
+create policy bsl_demandes_lecture on public.bsl_demandes for select to authenticated using (
+  (select public.bsl_est_membre()) and exists (select 1 from public.bsl_equipe e where e.email = lower(coalesce((select auth.jwt()) ->> 'email', '')) and e.admin));
